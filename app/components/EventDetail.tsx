@@ -6,6 +6,7 @@ import { Globe, Award, ExternalLink } from "lucide-react";
 import type { ClubEvent, SpeakerLinkIcon } from "../lib/events";
 import Navbar from "./Navbar";
 import Footer from "./Footer";
+import CloudXVerticalGallery from "./CloudXVerticalGallery";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 20 },
@@ -114,7 +115,7 @@ export default function EventDetail({ event }: { event: ClubEvent }) {
   ];
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-transparent text-white">
+    <main className="relative min-h-screen overflow-x-clip bg-transparent text-white">
       <Navbar />
 
       <section
@@ -441,12 +442,12 @@ export default function EventDetail({ event }: { event: ClubEvent }) {
           >
             <DetailHeading>Agenda</DetailHeading>
 
-            <div style={{ position: "relative", borderLeft: "1px solid rgba(168,85,247,0.5)", paddingLeft: "1.75rem", marginLeft: "0.25rem" }}>
+            <div style={{ position: "relative", borderLeft: "1px solid rgba(168,85,247,0.5)", paddingLeft: "1.75rem", marginLeft: "0.5rem", maxWidth: "100%" }}>
               {event.agenda.map((item, i) => (
                 <motion.div
                   key={`${item.time}-${i}`}
                   variants={fadeUp}
-                  style={{ position: "relative", marginBottom: "2rem" }}
+                  style={{ position: "relative", marginBottom: i === event.agenda.length - 1 ? 0 : "2rem" }}
                 >
                   <span
                     aria-hidden
@@ -480,13 +481,15 @@ export default function EventDetail({ event }: { event: ClubEvent }) {
                   >
                     {item.title}
                   </h3>
-                  <p className="font-body" style={{ fontSize: "0.9rem", lineHeight: 1.7, color: "rgba(255,255,255,0.65)" }}>
+                  <p className="font-body" style={{ fontSize: "0.9rem", lineHeight: 1.7, color: "rgba(255,255,255,0.65)", maxWidth: "46rem", overflowWrap: "break-word" }}>
                     {item.desc}
                   </p>
                 </motion.div>
               ))}
             </div>
           </motion.div>
+
+          {event.gallery && event.gallery.length > 0 && <CloudXVerticalGallery images={event.gallery} />}
 
           <div
             style={{
@@ -502,54 +505,7 @@ export default function EventDetail({ event }: { event: ClubEvent }) {
               viewport={{ once: true, margin: "-60px" }}
               variants={containerStagger}
               style={{
-                border: "1px solid rgba(255,255,255,0.15)",
-                backgroundColor: "rgba(255,255,255,0.02)",
-                padding: "1.75rem",
-              }}
-            >
-              <motion.h3
-                variants={fadeUp}
-                className="font-display uppercase"
-                style={{ fontSize: "1.15rem", letterSpacing: "0.05em", marginBottom: "1.25rem", color: "#a855f7" }}
-              >
-                Eligibility
-              </motion.h3>
-              <motion.p
-                variants={fadeUp}
-                className="font-body"
-                style={{ fontSize: "0.9rem", lineHeight: 1.7, color: "rgba(255,255,255,0.75)", marginBottom: "1.25rem" }}
-              >
-                {event.eligibility}
-              </motion.p>
-              {event.prerequisites.map((prereq) => (
-                <motion.div
-                  key={prereq}
-                  variants={fadeUp}
-                  style={{ display: "flex", alignItems: "flex-start", gap: "0.7rem", marginBottom: "0.7rem" }}
-                >
-                  <span
-                    style={{
-                      marginTop: "0.3em",
-                      width: "11px",
-                      height: "11px",
-                      backgroundColor: "#a855f7",
-                      flexShrink: 0,
-                      transform: "rotate(45deg)",
-                    }}
-                  />
-                  <span className="font-body" style={{ fontSize: "0.9rem", lineHeight: 1.6, color: "rgba(255,255,255,0.75)" }}>
-                    {prereq}
-                  </span>
-                </motion.div>
-              ))}
-            </motion.div>
-
-            <motion.div
-              initial="hidden"
-              whileInView="visible"
-              viewport={{ once: true, margin: "-60px" }}
-              variants={containerStagger}
-              style={{
+                gridColumn: "1 / -1",
                 border: "1px solid rgba(168,85,247,0.4)",
                 backgroundColor: "rgba(168,85,247,0.05)",
                 padding: "1.75rem",
@@ -562,27 +518,35 @@ export default function EventDetail({ event }: { event: ClubEvent }) {
               >
                 What you&apos;ll take away
               </motion.h3>
-              {event.takeaways.map((takeaway) => (
-                <motion.div
-                  key={takeaway}
-                  variants={fadeUp}
-                  style={{ display: "flex", alignItems: "flex-start", gap: "0.7rem", marginBottom: "0.7rem" }}
-                >
-                  <span
-                    style={{
-                      marginTop: "0.3em",
-                      width: "11px",
-                      height: "11px",
-                      backgroundColor: "#a855f7",
-                      flexShrink: 0,
-                      transform: "rotate(45deg)",
-                    }}
-                  />
-                  <span className="font-body" style={{ fontSize: "0.9rem", lineHeight: 1.6, color: "rgba(255,255,255,0.8)" }}>
-                    {takeaway}
-                  </span>
-                </motion.div>
-              ))}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                  gap: "0.7rem 1.75rem",
+                }}
+              >
+                {event.takeaways.map((takeaway) => (
+                  <motion.div
+                    key={takeaway}
+                    variants={fadeUp}
+                    style={{ display: "flex", alignItems: "flex-start", gap: "0.7rem" }}
+                  >
+                    <span
+                      style={{
+                        marginTop: "0.3em",
+                        width: "11px",
+                        height: "11px",
+                        backgroundColor: "#a855f7",
+                        flexShrink: 0,
+                        transform: "rotate(45deg)",
+                      }}
+                    />
+                    <span className="font-body" style={{ fontSize: "0.9rem", lineHeight: 1.6, color: "rgba(255,255,255,0.8)" }}>
+                      {takeaway}
+                    </span>
+                  </motion.div>
+                ))}
+              </div>
             </motion.div>
           </div>
 

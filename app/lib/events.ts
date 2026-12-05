@@ -1,5 +1,14 @@
 export type EventStatus = "upcoming" | "ongoing" | "completed";
 
+export interface EventGalleryImage {
+  src: string;
+  alt: string;
+  width: number;
+  height: number;
+  /** Aspect ratio (width / height) of the photograph itself, so each frame hugs the photo. */
+  ratio?: number;
+}
+
 export interface AgendaItem {
   time: string;
   title: string;
@@ -51,6 +60,7 @@ export interface ClubEvent {
   organizer: string;
   sessions?: EventSession[];
   speaker?: EventSpeaker;
+  gallery?: EventGalleryImage[];
 }
 
 export const events: ClubEvent[] = [
@@ -134,6 +144,20 @@ export const events: ClubEvent[] = [
     ],
     skills: ["AWS EC2", "S3", "Lambda", "DynamoDB", "IAM", "API Gateway"],
     organizer: "AWS Student Builders Group, SAHE",
+    // 4:3 prepared canvases (1600x1200) — full photograph preserved, no cropping.
+    // Originals are kept untouched in /images/events/cloudx/.
+    gallery: [
+      { src: "/images/events/cloudx/4x3/cloudx-01.jpeg", alt: "AWS CloudX Workshop — event photograph 1", width: 1600, height: 1200, ratio: 0.75 },
+      { src: "/images/events/cloudx/4x3/cloudx-02.jpeg", alt: "AWS CloudX Workshop — event photograph 2", width: 1600, height: 1200, ratio: 0.75 },
+      { src: "/images/events/cloudx/4x3/cloudx-03.jpeg", alt: "AWS CloudX Workshop — event photograph 3", width: 1600, height: 1200, ratio: 0.5622 },
+      { src: "/images/events/cloudx/4x3/cloudx-04.jpeg", alt: "AWS CloudX Workshop — event photograph 4", width: 1600, height: 1200, ratio: 1.7817 },
+      { src: "/images/events/cloudx/4x3/cloudx-05.jpeg", alt: "AWS CloudX Workshop — event photograph 5", width: 1600, height: 1200, ratio: 1.7817 },
+      { src: "/images/events/cloudx/4x3/cloudx-06.jpeg", alt: "AWS CloudX Workshop — event photograph 6", width: 1600, height: 1200, ratio: 0.75 },
+      { src: "/images/events/cloudx/4x3/cloudx-07.jpeg", alt: "AWS CloudX Workshop — event photograph 7", width: 1600, height: 1200, ratio: 1.7817 },
+      { src: "/images/events/cloudx/4x3/cloudx-08.jpeg", alt: "AWS CloudX Workshop — event photograph 8", width: 1600, height: 1200, ratio: 0.5619 },
+      { src: "/images/events/cloudx/4x3/cloudx-09.jpeg", alt: "AWS CloudX Workshop — event photograph 9", width: 1600, height: 1200, ratio: 0.75 },
+      { src: "/images/events/cloudx/4x3/cloudx-10.jpeg", alt: "AWS CloudX Workshop — event photograph 10", width: 1600, height: 1200, ratio: 2.3055 },
+    ],
     speaker: {
       name: "Vishnu Rachapudi",
       tagline: "From Java to Cloud · 24× Certified",
