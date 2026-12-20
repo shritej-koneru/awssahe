@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import { useReducedMotion } from "framer-motion";
 
@@ -58,29 +59,72 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
     ? (trackIndex - 1 + count) % count
     : 0;
 
+  const snapAndStep = useCallback((snapTo: number, stepTo: number) => {
+    setAnimated(false);
+    trackIndexRef.current = snapTo;
+    setTrackIndex(snapTo);
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setAnimated(true);
+        trackIndexRef.current = stepTo;
+        setTrackIndex(stepTo);
+      });
+    });
+  }, []);
+
   const goNext = useCallback(() => {
     if (count <= 1) return;
+    const curr = trackIndexRef.current;
+    if (reduceMotion) {
+      const nextReal = (curr - 1 + 1) % count;
+      const nextTrack = hasLoop ? nextReal + 1 : nextReal;
+      trackIndexRef.current = nextTrack;
+      setTrackIndex(nextTrack);
+      return;
+    }
+    if (hasLoop && curr >= count + 1) {
+      snapAndStep(1, 2);
+      return;
+    }
+    const next = curr + 1;
     setAnimated(true);
-    setTrackIndex((i) => i + 1);
-  }, [count]);
+    trackIndexRef.current = next;
+    setTrackIndex(next);
+  }, [count, hasLoop, reduceMotion, snapAndStep]);
 
   const goPrev = useCallback(() => {
     if (count <= 1) return;
+    const curr = trackIndexRef.current;
+    if (reduceMotion) {
+      const prevReal = (curr - 1 - 1 + count) % count;
+      const prevTrack = hasLoop ? prevReal + 1 : prevReal;
+      trackIndexRef.current = prevTrack;
+      setTrackIndex(prevTrack);
+      return;
+    }
+    if (hasLoop && curr <= 0) {
+      snapAndStep(count, count - 1);
+      return;
+    }
+    const prev = curr - 1;
     setAnimated(true);
-    setTrackIndex((i) => i - 1);
-  }, [count]);
+    trackIndexRef.current = prev;
+    setTrackIndex(prev);
+  }, [count, hasLoop, reduceMotion, snapAndStep]);
 
   // Snap after transition lands on a clone.
   const handleTransitionEnd = useCallback(() => {
     if (!hasLoop) return;
     const i = trackIndexRef.current;
-    if (i === 0) {
+    if (i <= 0) {
       // moved to clone of last -> snap to real last
       setAnimated(false);
+      trackIndexRef.current = count;
       setTrackIndex(count);
-    } else if (i === count + 1) {
+    } else if (i >= count + 1) {
       // moved to clone of first -> snap to real first
       setAnimated(false);
+      trackIndexRef.current = 1;
       setTrackIndex(1);
     }
   }, [count, hasLoop]);
@@ -122,14 +166,20 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
     isDraggingRef.current = true;
     setIsDragging(true);
     setIsPaused(true);
-    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
   }, []);
 
   const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDraggingRef.current || pointerIdRef.current !== e.pointerId) return;
     const delta = e.clientX - dragStartXRef.current;
     dragDeltaRef.current = delta;
-    if (Math.abs(delta) > 6) didDragRef.current = true;
+    if (Math.abs(delta) > 6 && !didDragRef.current) {
+      didDragRef.current = true;
+      try {
+        (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if pointer capture is unavailable
+      }
+    }
   }, []);
 
   const endDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -156,11 +206,15 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
   // Viewer
   const openViewer = useCallback((index: number) => {
     if (didDragRef.current) return;
+    viewerOpenRef.current = true;
     setViewerIndex(index);
     setViewerOpen(true);
   }, []);
 
-  const closeViewer = useCallback(() => setViewerOpen(false), []);
+  const closeViewer = useCallback(() => {
+    viewerOpenRef.current = false;
+    setViewerOpen(false);
+  }, []);
   const viewerPrev = useCallback(() => setViewerIndex((i) => (i - 1 + count) % count), [count]);
   const viewerNext = useCallback(() => setViewerIndex((i) => (i + 1) % count), [count]);
 
@@ -171,6 +225,9 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
       if (e.key === "Escape") closeViewer();
       if (e.key === "ArrowLeft") { e.preventDefault(); viewerPrev(); }
       if (e.key === "ArrowRight") { e.preventDefault(); viewerNext(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -318,7 +375,7 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
                     onContextMenu={(e) => e.preventDefault()}
                     onDragStart={(e) => e.preventDefault()}
                     sizes="(max-width: 640px) calc(100vw - 60px), (max-width: 1024px) 45vw, 500px"
-                    loading={i <= 2 ? "eager" : "lazy"}
+                    loading="eager"
                     style={{
                       objectFit: "cover",
                       objectPosition: "center",
@@ -338,12 +395,27 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
                     onContextMenu={(e) => e.preventDefault()}
                     onDragStart={(e) => e.preventDefault()}
                     sizes="(max-width: 640px) calc(100vw - 60px), (max-width: 1024px) 45vw, 500px"
+                    loading="eager"
                     priority={i <= 2}
                     style={{
                       objectFit: "contain",
                       objectPosition: "center",
                       display: "block",
                       pointerEvents: "none",
+                      userSelect: "none",
+                      WebkitUserSelect: "none",
+                      WebkitTouchCallout: "none",
+                    }}
+                  />
+                  {/* Transparent shield over image to deter right-click/drag saving */}
+                  <div
+                    aria-hidden="true"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      zIndex: 2,
                       userSelect: "none",
                       WebkitUserSelect: "none",
                       WebkitTouchCallout: "none",
@@ -435,178 +507,222 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
         </div>
       </div>
 
-      {viewerOpen && (
+      {viewerOpen && typeof document !== "undefined" && createPortal(
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Photo viewer"
           onClick={(e) => { if (e.target === e.currentTarget) closeViewer(); }}
+          onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
           onTouchStart={onViewerTouchStart}
           onTouchEnd={onViewerTouchEnd}
           style={{
             position: "fixed",
             inset: 0,
-            zIndex: 1000,
-            background: "rgba(0,0,0,0.78)",
-            backdropFilter: "blur(10px)",
-            WebkitBackdropFilter: "blur(10px)",
+            zIndex: 10000,
+            background: "rgba(5, 5, 10, 0.88)",
+            backdropFilter: "blur(12px)",
+            WebkitBackdropFilter: "blur(12px)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: "24px",
+            padding: "20px",
             animation: "cloudxViewerFade 180ms ease-out",
+            userSelect: "none",
+            WebkitUserSelect: "none",
           }}
         >
-          <button
-            type="button"
-            onClick={closeViewer}
-            aria-label="Close photo viewer"
-            style={{
-              position: "absolute",
-              top: "16px",
-              right: "16px",
-              width: "44px",
-              height: "44px",
-              minWidth: "44px",
-              minHeight: "44px",
-              border: "1px solid rgba(255,255,255,0.35)",
-              background: "rgba(0,0,0,0.35)",
-              color: "#fff",
-              fontSize: "1.4rem",
-              lineHeight: 1,
-              cursor: "pointer",
-              zIndex: 2,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            ×
-          </button>
-
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); viewerPrev(); }}
-            aria-label="Previous photo"
-            style={{
-              position: "absolute",
-              left: "16px",
-              top: "50%",
-              transform: "translateY(-50%)",
-              width: "44px",
-              height: "44px",
-              minWidth: "44px",
-              minHeight: "44px",
-              border: "1px solid rgba(168,85,247,0.7)",
-              background: "rgba(0,0,0,0.35)",
-              color: "#fff",
-              fontSize: "1.1rem",
-              cursor: "pointer",
-              zIndex: 2,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            ←
-          </button>
-
           <div
-            onClick={(e) => { if (e.target === e.currentTarget) closeViewer(); }}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
             style={{
               position: "relative",
-              width: "min(1100px, calc(100vw - 32px))",
-              height: "calc(100vh - 120px)",
+              width: "min(1380px, calc(100vw - 32px))",
+              height: "calc(100vh - 48px)",
+              maxWidth: "96vw",
+              maxHeight: "94vh",
+              border: "2px solid #a855f7",
+              boxShadow:
+                "0 0 0 1px rgba(168,85,247,0.35), 0 0 42px rgba(168,85,247,0.28), 0 24px 60px rgba(0,0,0,0.8)",
+              background: "#0a090e",
+              animation: "cloudxViewerScale 180ms ease-out",
               display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: "0 52px",
-              boxSizing: "border-box",
+              flexDirection: "column",
+              overflow: "hidden",
             }}
           >
+            {/* Popup Top Bar */}
             <div
-              onClick={(e) => e.stopPropagation()}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                padding: "10px 16px",
+                borderBottom: "1px solid rgba(168,85,247,0.3)",
+                background: "rgba(12, 11, 16, 0.95)",
+                flexShrink: 0,
+              }}
+            >
+              <span
+                className="font-body"
+                style={{
+                  color: "rgba(255,255,255,0.82)",
+                  fontSize: "0.8rem",
+                  letterSpacing: "0.14em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {String(viewerIndex + 1).padStart(2, "0")} / {String(count).padStart(2, "0")} — AWS CloudX Workshop
+              </span>
+
+              <button
+                type="button"
+                onClick={closeViewer}
+                aria-label="Close photo viewer"
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  minWidth: "40px",
+                  minHeight: "40px",
+                  border: "1px solid rgba(168,85,247,0.7)",
+                  background: "rgba(168,85,247,0.12)",
+                  color: "#fff",
+                  fontSize: "1.35rem",
+                  lineHeight: 1,
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            {/* Popup Image Stage with Left & Right Buttons */}
+            <div
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
               style={{
                 position: "relative",
+                flex: "1 1 0",
+                minHeight: 0,
                 width: "100%",
-                height: "100%",
-                maxWidth: "92vw",
-                maxHeight: "84vh",
-                border: "1px solid rgba(168,85,247,0.8)",
-                boxShadow: "0 0 24px rgba(168,85,247,0.18)",
-                background: "rgba(10,10,10,0.25)",
-                animation: "cloudxViewerScale 180ms ease-out",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "16px 68px",
+                boxSizing: "border-box",
                 overflow: "hidden",
               }}
             >
-              {/* Photo protection (gallery + viewer): deters casual saving/copying only; cannot fully prevent it. */}
-              <Image
-                src={toOriginalSrc(images[viewerIndex].src)}
-                alt={images[viewerIndex].alt}
-                width={images[viewerIndex].width}
-                height={images[viewerIndex].height}
-                draggable={false}
-                onContextMenu={(e) => e.preventDefault()}
-                onDragStart={(e) => e.preventDefault()}
-                sizes="100vw"
-                priority
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); viewerPrev(); }}
+                aria-label="Previous photo"
                 style={{
+                  position: "absolute",
+                  left: "14px",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  width: "46px",
+                  height: "46px",
+                  minWidth: "46px",
+                  minHeight: "46px",
+                  border: "1px solid rgba(168,85,247,0.85)",
+                  background: "rgba(10,10,14,0.78)",
+                  color: "#fff",
+                  fontSize: "1.2rem",
+                  cursor: "pointer",
+                  zIndex: 5,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                ←
+              </button>
+
+              {/* Photo protection (gallery + viewer): deters casual saving/copying only; cannot fully prevent it. */}
+              <div
+                style={{
+                  position: "relative",
                   width: "100%",
                   height: "100%",
-                  maxWidth: "100%",
-                  maxHeight: "100%",
-                  objectFit: "contain",
-                  objectPosition: "center",
-                  pointerEvents: "none",
-                  userSelect: "none",
-                  WebkitUserSelect: "none",
-                  WebkitTouchCallout: "none",
-                  display: "block",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
                 }}
-              />
+              >
+                <Image
+                  src={toOriginalSrc(images[viewerIndex].src)}
+                  alt={images[viewerIndex].alt}
+                  width={images[viewerIndex].width}
+                  height={images[viewerIndex].height}
+                  draggable={false}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
+                  sizes="96vw"
+                  priority
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    maxWidth: "100%",
+                    maxHeight: "100%",
+                    objectFit: "contain",
+                    objectPosition: "center",
+                    pointerEvents: "none",
+                    userSelect: "none",
+                    WebkitUserSelect: "none",
+                    WebkitTouchCallout: "none",
+                    display: "block",
+                  }}
+                />
+                {/* Protective overlay preventing right-click / drag / long-press save */}
+                <div
+                  aria-hidden="true"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    zIndex: 3,
+                    userSelect: "none",
+                    WebkitUserSelect: "none",
+                    WebkitTouchCallout: "none",
+                  }}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); viewerNext(); }}
+                aria-label="Next photo"
+                style={{
+                  position: "absolute",
+                  right: "14px",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  width: "46px",
+                  height: "46px",
+                  minWidth: "46px",
+                  minHeight: "46px",
+                  border: "1px solid rgba(168,85,247,0.85)",
+                  background: "rgba(10,10,14,0.78)",
+                  color: "#fff",
+                  fontSize: "1.2rem",
+                  cursor: "pointer",
+                  zIndex: 5,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                →
+              </button>
             </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); viewerNext(); }}
-            aria-label="Next photo"
-            style={{
-              position: "absolute",
-              right: "16px",
-              top: "50%",
-              transform: "translateY(-50%)",
-              width: "44px",
-              height: "44px",
-              minWidth: "44px",
-              minHeight: "44px",
-              border: "1px solid rgba(168,85,247,0.7)",
-              background: "rgba(0,0,0,0.35)",
-              color: "#fff",
-              fontSize: "1.1rem",
-              cursor: "pointer",
-              zIndex: 2,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            →
-          </button>
-
-          <div
-            className="font-body"
-            style={{
-              position: "absolute",
-              bottom: "18px",
-              left: "50%",
-              transform: "translateX(-50%)",
-              color: "rgba(255,255,255,0.75)",
-              fontSize: "0.8rem",
-              letterSpacing: "0.12em",
-            }}
-          >
-            {String(viewerIndex + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
           </div>
           <style>{`
             @keyframes cloudxViewerFade {
@@ -618,7 +734,8 @@ export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryP
               to { opacity: 1; transform: scale(1); }
             }
           `}</style>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
