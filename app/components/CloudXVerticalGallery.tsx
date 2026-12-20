@@ -14,560 +14,612 @@ export interface GalleryImage {
 
 interface CloudXVerticalGalleryProps {
   images: GalleryImage[];
+  /** When true, renders as a plain in-flow block (for hero layout). */
+  embedded?: boolean;
 }
 
-const TITLES = [
-  "Welcome address",
-  "Workshop kickoff",
-  "Inside the hall",
-  "Live session",
-  "AWS Skill Builder trivia",
-  "Memento presentation",
-  "Organising team",
-  "Full house",
-  "Questions from the audience",
-  "The audience",
-];
-
-const SLIDE_EASE = "cubic-bezier(.7,0,.2,1)";
-const SLIDE_DURATION = "0.7s";
-const NAVBAR_HEIGHT = 80;
 const AUTO_SCROLL_MS = 3000;
-const RESUME_AUTO_AFTER_INTERACTION_MS = 3000;
-const RESUME_AUTO_AFTER_UPWARD_SCROLL_MS = 3500;
-
-function clamp(n: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, n));
-}
+const SLIDE_DURATION_MS = 700;
+const SWIPE_THRESHOLD = 40;
 
 function toOriginalSrc(src: string) {
-  // Use original unpadded photos (without the dark 4:3 padding bars).
   return src.replace("/images/events/cloudx/4x3/", "/images/events/cloudx/");
 }
 
 export default function CloudXVerticalGallery({ images }: CloudXVerticalGalleryProps) {
   const reduceMotion = useReducedMotion();
-  const sectionRef = useRef<HTMLElement>(null);
-  const [active, setActive] = useState(0);
-
   const count = images.length;
-  const activeRef = useRef(0);
-  const isAutoScrollingRef = useRef(false);
-  const userInteractingRef = useRef(false);
-  const lastUserInteractionAtRef = useRef(0);
-  const interactionTimeoutRef = useRef<number | null>(null);
-  const lastScrollYRef = useRef(0);
 
-  useEffect(() => {
-    activeRef.current = active;
-  }, [active]);
+  // Track includes clones: [last, ...images, first]
+  const hasLoop = count > 1;
+  const [trackIndex, setTrackIndex] = useState(hasLoop ? 1 : 0); // index in track
+  const [animated, setAnimated] = useState(true);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState(0);
 
-  const getSectionMetrics = useCallback(() => {
-    const section = sectionRef.current;
-    if (!section) return null;
-    const rect = section.getBoundingClientRect();
-    const sectionTop = rect.top + window.scrollY;
-    const totalScrollable = section.offsetHeight - window.innerHeight;
-    return { section, rect, sectionTop, totalScrollable };
-  }, []);
+  const trackIndexRef = useRef(trackIndex);
+  const isPausedRef = useRef(isPaused);
+  const isDraggingRef = useRef(false);
+  const dragStartXRef = useRef(0);
+  const dragDeltaRef = useRef(0);
+  const pointerIdRef = useRef<number | null>(null);
+  const didDragRef = useRef(false);
+  const hoverRef = useRef(false);
+  const viewerOpenRef = useRef(false);
+  const frameRef = useRef<HTMLDivElement>(null);
 
-  const updateFromScroll = useCallback(() => {
-    const metrics = getSectionMetrics();
-    if (!metrics) return;
-    const { rect, totalScrollable } = metrics;
-    const p = totalScrollable > 0 ? clamp(-rect.top / totalScrollable, 0, 1) : 0;
-    const n = count;
-    const nextIndex = Math.min(n - 1, Math.floor(p * n));
-    setActive((prev) => (prev === nextIndex ? prev : nextIndex));
-  }, [count, getSectionMetrics]);
+  useEffect(() => { trackIndexRef.current = trackIndex; }, [trackIndex]);
+  useEffect(() => { isPausedRef.current = isPaused; }, [isPaused]);
+  useEffect(() => { viewerOpenRef.current = viewerOpen; }, [viewerOpen]);
 
-  const markUserInteraction = useCallback(() => {
-    userInteractingRef.current = true;
-    lastUserInteractionAtRef.current = Date.now();
-    if (interactionTimeoutRef.current) window.clearTimeout(interactionTimeoutRef.current);
-    interactionTimeoutRef.current = window.setTimeout(() => {
-      userInteractingRef.current = false;
-      interactionTimeoutRef.current = null;
-    }, RESUME_AUTO_AFTER_INTERACTION_MS);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (interactionTimeoutRef.current) window.clearTimeout(interactionTimeoutRef.current);
-    };
-  }, []);
-
-  useEffect(() => {
-    lastScrollYRef.current = window.scrollY;
-    const onScroll = () => {
-      const currentY = window.scrollY;
-      const deltaY = currentY - lastScrollYRef.current;
-      lastScrollYRef.current = currentY;
-
-      // If the user scrolls upward while the gallery is pinned, pause auto-advance
-      // long enough to let them escape to Agenda without a snap-back.
-      if (!isAutoScrollingRef.current && deltaY < -2) {
-        const section = sectionRef.current;
-        if (section) {
-          const rect = section.getBoundingClientRect();
-          const pinnedTop = NAVBAR_HEIGHT;
-          const inPinnedZone = rect.top <= pinnedTop + 2 && rect.bottom > pinnedTop + window.innerHeight * 0.45;
-          if (inPinnedZone) {
-            userInteractingRef.current = true;
-            lastUserInteractionAtRef.current = Date.now();
-            if (interactionTimeoutRef.current) window.clearTimeout(interactionTimeoutRef.current);
-            interactionTimeoutRef.current = window.setTimeout(() => {
-              userInteractingRef.current = false;
-              interactionTimeoutRef.current = null;
-            }, RESUME_AUTO_AFTER_UPWARD_SCROLL_MS);
-            updateFromScroll();
-            return;
-          }
-        }
-      }
-
-      if (!isAutoScrollingRef.current && Math.abs(deltaY) > 2) {
-        markUserInteraction();
-      }
-      updateFromScroll();
-    };
-    const onResize = () => updateFromScroll();
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onResize);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [markUserInteraction, updateFromScroll]);
-
-  // Detect real user scroll intent (so autoplay doesn't fight upward scrolling).
-  useEffect(() => {
-    const onWheel = () => {
-      markUserInteraction();
-    };
-    const onTouchStart = () => {
-      markUserInteraction();
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) {
-        markUserInteraction();
-      }
-    };
-
-    window.addEventListener("wheel", onWheel, { passive: true });
-    window.addEventListener("touchstart", onTouchStart, { passive: true });
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("wheel", onWheel);
-      window.removeEventListener("touchstart", onTouchStart);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [markUserInteraction]);
-
-  const clearProgrammaticFlagSoon = useCallback(() => {
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => {
-        isAutoScrollingRef.current = false;
-      }, 100);
-    });
-  }, []);
-
-  const jumpToScrollTop = useCallback(
-    (targetY: number) => {
-      const html = document.documentElement;
-      const prevScrollBehavior = html.style.scrollBehavior;
-      isAutoScrollingRef.current = true;
-      html.style.scrollBehavior = "auto";
-      window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
-      html.style.scrollBehavior = prevScrollBehavior;
-      clearProgrammaticFlagSoon();
-    },
-    [clearProgrammaticFlagSoon]
-  );
-
-  const scrollToIndex = useCallback(
-    (index: number, behavior?: ScrollBehavior) => {
-      const metrics = getSectionMetrics();
-      if (!metrics) return;
-      const { sectionTop, totalScrollable } = metrics;
-      const n = count;
-      const safeIndex = clamp(index, 0, n - 1);
-      // Target middle of the index range so floor(p*N) maps to safeIndex.
-      const p = (safeIndex + 0.5) / n;
-      const targetY = sectionTop + p * totalScrollable;
-      const scrollBehavior = behavior ?? (reduceMotion ? "auto" : "smooth");
-
-      isAutoScrollingRef.current = true;
-      window.scrollTo({ top: targetY, behavior: scrollBehavior });
-
-      // Release the programmatic-scroll guard after the scroll settles.
-      window.setTimeout(() => {
-        isAutoScrollingRef.current = false;
-      }, reduceMotion ? 50 : 450);
-    },
-    [count, getSectionMetrics, reduceMotion]
-  );
-
-  const jumpToStart = useCallback(() => {
-    const metrics = getSectionMetrics();
-    if (!metrics) return;
-    // Jump to the start of the gallery section; sticky frame makes this invisible.
-    jumpToScrollTop(metrics.sectionTop + 1);
-  }, [getSectionMetrics, jumpToScrollTop]);
-
-   
-   
-  const jumpToEnd = useCallback(() => {
-    const metrics = getSectionMetrics();
-    if (!metrics) return;
-    const { sectionTop, totalScrollable } = metrics;
-    const n = images.length;
-    const lastP = (n - 1) / n;
-    jumpToScrollTop(sectionTop + lastP * totalScrollable + 1);
-  }, [getSectionMetrics, images.length, jumpToScrollTop]);
-
-  const goTo = useCallback(
-    (index: number) => {
-      scrollToIndex(index);
-    },
-    [scrollToIndex]
-  );
+  const realIndex = hasLoop
+    ? (trackIndex - 1 + count) % count
+    : 0;
 
   const goNext = useCallback(() => {
-    const current = activeRef.current;
-    if (current >= images.length - 1) {
-      jumpToStart();
-      return;
-    }
-    goTo(current + 1);
-  }, [goTo, images.length, jumpToStart]);
+    if (count <= 1) return;
+    setAnimated(true);
+    setTrackIndex((i) => i + 1);
+  }, [count]);
 
   const goPrev = useCallback(() => {
-    const current = activeRef.current;
-    if (current <= 0) {
-      jumpToEnd();
-      return;
+    if (count <= 1) return;
+    setAnimated(true);
+    setTrackIndex((i) => i - 1);
+  }, [count]);
+
+  // Snap after transition lands on a clone.
+  const handleTransitionEnd = useCallback(() => {
+    if (!hasLoop) return;
+    const i = trackIndexRef.current;
+    if (i === 0) {
+      // moved to clone of last -> snap to real last
+      setAnimated(false);
+      setTrackIndex(count);
+    } else if (i === count + 1) {
+      // moved to clone of first -> snap to real first
+      setAnimated(false);
+      setTrackIndex(1);
     }
-    goTo(current - 1);
-  }, [goTo, jumpToEnd]);
+  }, [count, hasLoop]);
 
-  // Keyboard navigation for arrow keys.
+  // When we disable animation for snap, re-enable on next frame.
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    if (animated) return;
+    const id = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setAnimated(true));
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [animated]);
 
-      const section = sectionRef.current;
-      if (!section) return;
-      const rect = section.getBoundingClientRect();
-      // Only handle arrows when the gallery section is in/around viewport.
-      const inView = rect.bottom > 0 && rect.top < window.innerHeight;
-      if (!inView) return;
-
-      e.preventDefault();
-      if (e.key === "ArrowDown") goNext();
-      if (e.key === "ArrowUp") goPrev();
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [goNext, goPrev]);
-
-  // Automatic scrolling — always on, every 3 seconds (but never fight manual scrolling).
+  // Auto-advance
   useEffect(() => {
     if (reduceMotion || count <= 1) return;
-
     const id = window.setInterval(() => {
-      if (isAutoScrollingRef.current) return;
-      if (userInteractingRef.current) return;
-      if (Date.now() - lastUserInteractionAtRef.current < RESUME_AUTO_AFTER_INTERACTION_MS) return;
-
-      const section = sectionRef.current;
-      if (!section) return;
-      const rect = section.getBoundingClientRect();
-      const inView = rect.bottom > 0 && rect.top < window.innerHeight;
-      if (!inView) return;
-
-      // Only auto-advance while the gallery is actively pinned/filling the viewport.
-      // This prevents "snap back down" when the user is trying to scroll upward into Agenda.
-      const pinnedTop = NAVBAR_HEIGHT;
-      const pinnedBottom = window.innerHeight;
-      const topPinned = rect.top <= pinnedTop + 2 && rect.bottom > pinnedTop + window.innerHeight * 0.45;
-      const fullyCoversViewport = rect.top <= pinnedTop + 2 && rect.bottom >= pinnedBottom - 2;
-      if (!topPinned || !fullyCoversViewport) return;
-
-      const current = activeRef.current;
-      if (current >= count - 1) {
-        // Seamless loop: jump instantly to section start (no smooth scroll back up).
-        const sectionTop = rect.top + window.scrollY;
-        // Don't loop if the user is near the top boundary (helps when scrolling up to Agenda).
-        if (window.scrollY < sectionTop + 80) return;
-        const html = document.documentElement;
-        const prevScrollBehavior = html.style.scrollBehavior;
-        isAutoScrollingRef.current = true;
-        html.style.scrollBehavior = "auto";
-        window.scrollTo({ top: sectionTop + 1, behavior: "instant" as ScrollBehavior });
-        html.style.scrollBehavior = prevScrollBehavior;
-        window.requestAnimationFrame(() => {
-          window.setTimeout(() => {
-            isAutoScrollingRef.current = false;
-          }, 100);
-        });
-        return;
-      }
-
-      const next = current + 1;
-      const sectionTop = rect.top + window.scrollY;
-      const totalScrollable = section.offsetHeight - window.innerHeight;
-      const p = (next + 0.5) / count;
-      const targetY = sectionTop + p * totalScrollable;
-
-      isAutoScrollingRef.current = true;
-      window.scrollTo({ top: targetY, behavior: "smooth" });
-      window.setTimeout(() => {
-        isAutoScrollingRef.current = false;
-      }, 450);
+      if (hoverRef.current) return;
+      if (isDraggingRef.current) return;
+      if (viewerOpenRef.current) return;
+      goNext();
     }, AUTO_SCROLL_MS);
-
     return () => window.clearInterval(id);
-  }, [count, reduceMotion]);
+  }, [count, goNext, reduceMotion]);
+
+  // Pause/resume helpers
+  const pause = useCallback(() => setIsPaused(true), []);
+  const resume = useCallback(() => {
+    if (!isDraggingRef.current) setIsPaused(false);
+  }, []);
+
+  // Pointer drag/swipe
+  const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    pointerIdRef.current = e.pointerId;
+    dragStartXRef.current = e.clientX;
+    dragDeltaRef.current = 0;
+    didDragRef.current = false;
+    isDraggingRef.current = true;
+    setIsDragging(true);
+    setIsPaused(true);
+    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+  }, []);
+
+  const onPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingRef.current || pointerIdRef.current !== e.pointerId) return;
+    const delta = e.clientX - dragStartXRef.current;
+    dragDeltaRef.current = delta;
+    if (Math.abs(delta) > 6) didDragRef.current = true;
+  }, []);
+
+  const endDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingRef.current || pointerIdRef.current !== e.pointerId) return;
+    const delta = dragDeltaRef.current;
+    const wasDrag = Math.abs(delta) > 6;
+    isDraggingRef.current = false;
+    setIsDragging(false);
+    pointerIdRef.current = null;
+    if (!hoverRef.current) setIsPaused(false);
+
+    if (Math.abs(delta) > SWIPE_THRESHOLD) {
+      if (delta < 0) goNext();
+      else goPrev();
+    }
+    // A drag/swipe must not open the viewer; keep suppression through the click event.
+    if (wasDrag) {
+      window.setTimeout(() => { didDragRef.current = false; }, 250);
+    } else {
+      didDragRef.current = false;
+    }
+  }, [goNext, goPrev]);
+
+  // Viewer
+  const openViewer = useCallback((index: number) => {
+    if (didDragRef.current) return;
+    setViewerIndex(index);
+    setViewerOpen(true);
+  }, []);
+
+  const closeViewer = useCallback(() => setViewerOpen(false), []);
+  const viewerPrev = useCallback(() => setViewerIndex((i) => (i - 1 + count) % count), [count]);
+  const viewerNext = useCallback(() => setViewerIndex((i) => (i + 1) % count), [count]);
+
+  // Keyboard (viewer + gallery arrows when focused/hovered not required; use global like before but scoped)
+  useEffect(() => {
+    if (!viewerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeViewer();
+      if (e.key === "ArrowLeft") { e.preventDefault(); viewerPrev(); }
+      if (e.key === "ArrowRight") { e.preventDefault(); viewerNext(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewerOpen, closeViewer, viewerPrev, viewerNext]);
+
+  // Lock scroll when viewer open
+  useEffect(() => {
+    if (!viewerOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [viewerOpen]);
+
+  // Viewer swipe
+  const vStartX = useRef<number | null>(null);
+  const onViewerTouchStart = useCallback((e: React.TouchEvent) => {
+    vStartX.current = e.touches[0]?.clientX ?? null;
+  }, []);
+  const onViewerTouchEnd = useCallback((e: React.TouchEvent) => {
+    if (vStartX.current == null) return;
+    const endX = e.changedTouches[0]?.clientX ?? vStartX.current;
+    const delta = endX - vStartX.current;
+    vStartX.current = null;
+    if (Math.abs(delta) > SWIPE_THRESHOLD) {
+      if (delta < 0) viewerNext();
+      else viewerPrev();
+    }
+  }, [viewerNext, viewerPrev]);
+
+  if (count === 0) return null;
+
+  const trackItems = hasLoop
+    ? [images[count - 1], ...images, images[0]]
+    : images;
+
+  const translatePct = -trackIndex * 100;
+  // Keep initial render stable to avoid a first-paint blank frame on hydration.
+  const transition = (animated && !reduceMotion)
+    ? `transform ${SLIDE_DURATION_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`
+    : "none";
 
   return (
-    <section
-      ref={sectionRef}
-      aria-label="Event photo gallery"
-      style={{
-        height: `calc(${count} * 50vh + 100vh)`,
-        position: "relative",
-        marginTop: "4.5rem",
-        maxWidth: "100%",
-      }}
-    >
+    <>
       <div
+        aria-label="Event photo gallery"
         style={{
-          position: "sticky",
-          top: `${NAVBAR_HEIGHT}px`,
-          height: `calc(100vh - ${NAVBAR_HEIGHT}px)`,
+          width: "100%",
           display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          overflow: "hidden",
+          flexDirection: "column",
+          alignItems: "stretch",
+          minWidth: 0,
+          height: "100%",
+          minHeight: 0,
         }}
       >
-        <div
+        <h2
+          className="font-display uppercase text-white"
           style={{
+            fontSize: "1.6rem",
+            letterSpacing: "0.02em",
+            marginBottom: "0.75rem",
             width: "100%",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "stretch",
+            lineHeight: 1.1,
+            flexShrink: 0,
           }}
         >
-          <h2
-            className="font-display uppercase text-white"
+          Events, in frames.
+        </h2>
+
+        <style>{`
+          @media (max-width: 900px) {
+            .cloudx-gallery-frame { flex: none !important; height: auto !important; min-height: 0 !important; aspect-ratio: 4 / 3 !important; }
+          }
+        `}</style>
+        <div
+          ref={frameRef}
+          className="cloudx-gallery-frame"
+          onMouseEnter={() => { hoverRef.current = true; pause(); }}
+          onMouseLeave={() => { hoverRef.current = false; resume(); }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onDragStart={(e) => e.preventDefault()}
+          style={{
+            position: "relative",
+            width: "100%",
+            flex: "1 1 0",
+            minHeight: "300px",
+            height: "auto",
+            overflow: "hidden",
+            border: "2px solid #a855f7",
+            boxShadow:
+              "0 0 0 1px rgba(168,85,247,0.35), 0 0 28px rgba(168,85,247,0.24), 0 18px 40px rgba(0,0,0,0.45)",
+            backgroundColor: "#0c0b10",
+            touchAction: "pan-y",
+            cursor: isDragging ? "grabbing" : "grab",
+            userSelect: "none",
+            WebkitUserSelect: "none",
+          }}
+        >
+          <div
+            onTransitionEnd={handleTransitionEnd}
             style={{
               display: "flex",
-              alignItems: "center",
-              gap: "0.75rem",
-              fontSize: "1.6rem",
-              letterSpacing: "0.02em",
-              marginBottom: "0.75rem",
               width: "100%",
+              height: "100%",
+              transform: `translate3d(${translatePct}%, 0, 0)`,
+              transition,
+              willChange: "transform",
             }}
           >
-            <span
-              aria-hidden
-              style={{
-                width: "12px",
-                height: "12px",
-                backgroundColor: "#a855f7",
-                transform: "rotate(45deg)",
-                flexShrink: 0,
-              }}
-            />
-            Events, in frames.
-          </h2>
-
-          <p
-            className="font-body"
-            style={{
-              maxWidth: "560px",
-              fontSize: "0.95rem",
-              lineHeight: 1.8,
-              color: "rgba(255,255,255,0.65)",
-              marginBottom: "1.5rem",
-              width: "100%",
-              alignSelf: "flex-start",
-            }}
-          >
-            Moments, ideas, and people that made the AWS CloudX Workshop.
-          </p>
-
-          <div
-            aria-label="Gallery photo frame"
-            style={{
-              position: "relative",
-              width: "100%",
-              aspectRatio: "16 / 10",
-              maxHeight: `calc(100vh - ${NAVBAR_HEIGHT}px - 10rem)`,
-              flexShrink: 0,
-              overflow: "hidden",
-              border: "2px solid #a855f7",
-              boxShadow:
-                "0 0 0 1px rgba(168,85,247,0.35), 0 0 28px rgba(168,85,247,0.24), 0 18px 40px rgba(0,0,0,0.45)",
-              backgroundColor: "#0c0b10",
-            }}
-          >
-            {images.map((img, i) => {
-              const rawOffset = ((i - active + count + Math.floor(count / 2)) % count) - Math.floor(count / 2);
-              const offset = rawOffset;
-              const isActive = i === active;
-              const hiddenFar = Math.abs(offset) > 1;
-              const transition =
-                reduceMotion || hiddenFar ? "none" : `transform ${SLIDE_DURATION} ${SLIDE_EASE}`;
-              const title = TITLES[i] ?? img.alt;
+            {trackItems.map((img, i) => {
               const src = toOriginalSrc(img.src);
-
+              const isClone = hasLoop && (i === 0 || i === trackItems.length - 1);
+              const real = hasLoop ? (i === 0 ? count - 1 : i === trackItems.length - 1 ? 0 : i - 1) : i;
               return (
                 <div
-                  key={img.src}
-                  aria-hidden={!isActive}
+                  key={`${img.src}-${i}`}
+                  aria-hidden={isClone}
                   style={{
-                    position: "absolute",
-                    inset: 0,
-                    transform: `translateY(${offset * 100}%)`,
-                    transition,
-                    willChange: reduceMotion ? undefined : "transform",
-                    pointerEvents: isActive ? "auto" : "none",
+                    position: "relative",
+                    flex: "0 0 100%",
+                    minWidth: "100%",
+                    width: "100%",
+                    height: "100%",
+                    overflow: "hidden",
+                    backgroundColor: "#0c0b10",
                   }}
+                  onClick={() => openViewer(real)}
+                  onDragStart={(e) => e.preventDefault()}
+                  onContextMenu={(e) => e.preventDefault()}
+                  role="button"
+                  tabIndex={isClone ? -1 : 0}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openViewer(real); } }}
                 >
-                  {/* Blurred backdrop derived from the same photo — fills the whole slide. */}
+                  {/* Photo protection (gallery + viewer): deters casual saving/copying only; cannot fully prevent it. */}
+                  {/* Blurred backdrop */}
                   <Image
                     src={src}
                     alt=""
                     aria-hidden
-                    width={img.width}
-                    height={img.height}
+                    fill
                     draggable={false}
-                    sizes="(max-width: 960px) calc(100vw - 40px), 920px"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
+                    sizes="(max-width: 640px) calc(100vw - 60px), (max-width: 1024px) 45vw, 500px"
+                    loading={i <= 2 ? "eager" : "lazy"}
                     style={{
-                      position: "absolute",
-                      top: "-10%",
-                      left: "-10%",
-                      width: "120%",
-                      height: "120%",
-                      maxWidth: "none",
-                      maxHeight: "none",
                       objectFit: "cover",
                       objectPosition: "center",
                       filter: "blur(24px) brightness(.5)",
+                      transform: "scale(1.12)",
                       pointerEvents: "none",
+                      userSelect: "none",
+                      WebkitUserSelect: "none",
+                      WebkitTouchCallout: "none",
                     }}
                   />
-
-                  {/* Foreground photo — fills the frame without cropping. */}
                   <Image
                     src={src}
-                    alt={img.alt || title}
-                    width={img.width}
-                    height={img.height}
+                    alt={img.alt}
+                    fill
                     draggable={false}
-                    sizes="(max-width: 960px) calc(100vw - 40px), 920px"
-                    priority={i < 2}
+                    onContextMenu={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
+                    sizes="(max-width: 640px) calc(100vw - 60px), (max-width: 1024px) 45vw, 500px"
+                    priority={i <= 2}
                     style={{
-                      position: "absolute",
-                      inset: 0,
-                      width: "100%",
-                      height: "100%",
-                      maxWidth: "none",
-                      maxHeight: "none",
                       objectFit: "contain",
                       objectPosition: "center",
                       display: "block",
+                      pointerEvents: "none",
+                      userSelect: "none",
+                      WebkitUserSelect: "none",
+                      WebkitTouchCallout: "none",
                     }}
                   />
                 </div>
               );
             })}
           </div>
+        </div>
 
-          {/* Minimal navigation controls */}
-          <div
-            style={{
-              marginTop: "0.9rem",
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "0.75rem",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <button
-                type="button"
-                onClick={goPrev}
-                aria-label="Previous photo"
-                className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a855f7]"
-                style={{
-                  appearance: "none",
-                  WebkitAppearance: "none",
-                  border: "1px solid rgba(168,85,247,0.7)",
-                  background: "rgba(168,85,247,0.08)",
-                  color: "#ffffff",
-                  width: "38px",
-                  height: "38px",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                  fontSize: "1rem",
-                  lineHeight: 1,
-                }}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                onClick={goNext}
-                aria-label="Next photo"
-                className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a855f7]"
-                style={{
-                  appearance: "none",
-                  WebkitAppearance: "none",
-                  border: "1px solid rgba(168,85,247,0.7)",
-                  background: "rgba(168,85,247,0.08)",
-                  color: "#ffffff",
-                  width: "38px",
-                  height: "38px",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                  fontSize: "1rem",
-                  lineHeight: 1,
-                }}
-              >
-                ↓
-              </button>
-            </div>
-
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-              <span
-                className="font-body"
-                style={{
-                  fontSize: "0.75rem",
-                  letterSpacing: "0.12em",
-                  color: "rgba(255,255,255,0.55)",
-                  minWidth: "52px",
-                  textAlign: "center",
-                }}
-                aria-label={`Photo ${active + 1} of ${count}`}
-              >
-                {String(active + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
-              </span>
-            </div>
+        <div
+          style={{
+            marginTop: "0.9rem",
+            width: "100%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "0.75rem",
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <button
+              type="button"
+              onClick={goPrev}
+              aria-label="Previous photo"
+              className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a855f7]"
+              style={{
+                appearance: "none",
+                WebkitAppearance: "none",
+                border: "1px solid rgba(168,85,247,0.7)",
+                background: "rgba(168,85,247,0.08)",
+                color: "#ffffff",
+                width: "44px",
+                height: "44px",
+                minWidth: "44px",
+                minHeight: "44px",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                fontSize: "1rem",
+                lineHeight: 1,
+              }}
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              aria-label="Next photo"
+              className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#a855f7]"
+              style={{
+                appearance: "none",
+                WebkitAppearance: "none",
+                border: "1px solid rgba(168,85,247,0.7)",
+                background: "rgba(168,85,247,0.08)",
+                color: "#ffffff",
+                width: "44px",
+                height: "44px",
+                minWidth: "44px",
+                minHeight: "44px",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+                fontSize: "1rem",
+                lineHeight: 1,
+              }}
+            >
+              →
+            </button>
           </div>
+
+          <span
+            className="font-body"
+            style={{
+              fontSize: "0.75rem",
+              letterSpacing: "0.12em",
+              color: "rgba(255,255,255,0.55)",
+              minWidth: "52px",
+              textAlign: "center",
+            }}
+            aria-label={`Photo ${realIndex + 1} of ${count}`}
+          >
+            {String(realIndex + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
+          </span>
         </div>
       </div>
-    </section>
+
+      {viewerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Photo viewer"
+          onClick={(e) => { if (e.target === e.currentTarget) closeViewer(); }}
+          onTouchStart={onViewerTouchStart}
+          onTouchEnd={onViewerTouchEnd}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(0,0,0,0.78)",
+            backdropFilter: "blur(10px)",
+            WebkitBackdropFilter: "blur(10px)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "24px",
+            animation: "cloudxViewerFade 180ms ease-out",
+          }}
+        >
+          <button
+            type="button"
+            onClick={closeViewer}
+            aria-label="Close photo viewer"
+            style={{
+              position: "absolute",
+              top: "16px",
+              right: "16px",
+              width: "44px",
+              height: "44px",
+              minWidth: "44px",
+              minHeight: "44px",
+              border: "1px solid rgba(255,255,255,0.35)",
+              background: "rgba(0,0,0,0.35)",
+              color: "#fff",
+              fontSize: "1.4rem",
+              lineHeight: 1,
+              cursor: "pointer",
+              zIndex: 2,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            ×
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); viewerPrev(); }}
+            aria-label="Previous photo"
+            style={{
+              position: "absolute",
+              left: "16px",
+              top: "50%",
+              transform: "translateY(-50%)",
+              width: "44px",
+              height: "44px",
+              minWidth: "44px",
+              minHeight: "44px",
+              border: "1px solid rgba(168,85,247,0.7)",
+              background: "rgba(0,0,0,0.35)",
+              color: "#fff",
+              fontSize: "1.1rem",
+              cursor: "pointer",
+              zIndex: 2,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            ←
+          </button>
+
+          <div
+            onClick={(e) => { if (e.target === e.currentTarget) closeViewer(); }}
+            style={{
+              position: "relative",
+              width: "min(1100px, calc(100vw - 32px))",
+              height: "calc(100vh - 120px)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0 52px",
+              boxSizing: "border-box",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                position: "relative",
+                width: "100%",
+                height: "100%",
+                maxWidth: "92vw",
+                maxHeight: "84vh",
+                border: "1px solid rgba(168,85,247,0.8)",
+                boxShadow: "0 0 24px rgba(168,85,247,0.18)",
+                background: "rgba(10,10,10,0.25)",
+                animation: "cloudxViewerScale 180ms ease-out",
+                overflow: "hidden",
+              }}
+            >
+              {/* Photo protection (gallery + viewer): deters casual saving/copying only; cannot fully prevent it. */}
+              <Image
+                src={toOriginalSrc(images[viewerIndex].src)}
+                alt={images[viewerIndex].alt}
+                width={images[viewerIndex].width}
+                height={images[viewerIndex].height}
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
+                onDragStart={(e) => e.preventDefault()}
+                sizes="100vw"
+                priority
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  maxWidth: "100%",
+                  maxHeight: "100%",
+                  objectFit: "contain",
+                  objectPosition: "center",
+                  pointerEvents: "none",
+                  userSelect: "none",
+                  WebkitUserSelect: "none",
+                  WebkitTouchCallout: "none",
+                  display: "block",
+                }}
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); viewerNext(); }}
+            aria-label="Next photo"
+            style={{
+              position: "absolute",
+              right: "16px",
+              top: "50%",
+              transform: "translateY(-50%)",
+              width: "44px",
+              height: "44px",
+              minWidth: "44px",
+              minHeight: "44px",
+              border: "1px solid rgba(168,85,247,0.7)",
+              background: "rgba(0,0,0,0.35)",
+              color: "#fff",
+              fontSize: "1.1rem",
+              cursor: "pointer",
+              zIndex: 2,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            →
+          </button>
+
+          <div
+            className="font-body"
+            style={{
+              position: "absolute",
+              bottom: "18px",
+              left: "50%",
+              transform: "translateX(-50%)",
+              color: "rgba(255,255,255,0.75)",
+              fontSize: "0.8rem",
+              letterSpacing: "0.12em",
+            }}
+          >
+            {String(viewerIndex + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
+          </div>
+          <style>{`
+            @keyframes cloudxViewerFade {
+              from { opacity: 0; }
+              to { opacity: 1; }
+            }
+            @keyframes cloudxViewerScale {
+              from { opacity: 0; transform: scale(0.985); }
+              to { opacity: 1; transform: scale(1); }
+            }
+          `}</style>
+        </div>
+      )}
+    </>
   );
 }

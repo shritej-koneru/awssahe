@@ -145,97 +145,144 @@ export default function EventDetail({ event }: { event: ClubEvent }) {
               </Link>
             </motion.div>
 
-            <motion.div
-              variants={fadeUp}
-              style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "2.25rem" }}
-            >
-              <span
-                className="font-display uppercase"
-                style={{
-                  border: "1.5px solid #a855f7",
-                  color: "#a855f7",
-                  padding: "0.25rem 0.8rem",
-                  fontSize: "0.72rem",
-                  letterSpacing: "0.2em",
-                }}
-              >
-                {event.category}
-              </span>
-              <span
-                className="font-display uppercase"
-                style={{
-                  backgroundColor: isUpcoming ? "#a855f7" : "transparent",
-                  color: isUpcoming ? "#000000" : "rgba(255,255,255,0.6)",
-                  border: "1.5px solid #a855f7",
-                  padding: "0.25rem 0.8rem",
-                  fontSize: "0.72rem",
-                  letterSpacing: "0.2em",
-                  fontWeight: isUpcoming ? 700 : 400,
-                }}
-              >
-                {statusLabel[event.status]}
-              </span>
-            </motion.div>
+            <style>{`
+              .cloudx-hero-grid {
+                margin-top: 2.25rem;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                grid-template-areas:
+                  "head gal"
+                  "intro gal"
+                  "meta gal";
+                gap: 0 48px;
+                align-items: stretch;
+              }
+              .cloudx-hero-head { grid-area: head; min-width: 0; }
+              .cloudx-hero-intro { grid-area: intro; min-width: 0; }
+              .cloudx-hero-meta { grid-area: meta; min-width: 0; align-self: end; }
+              .cloudx-hero-gal { grid-area: gal; min-width: 0; display: flex; flex-direction: column; height: 100%; align-self: stretch; }
+              @media (max-width: 900px) {
+                .cloudx-hero-grid {
+                  grid-template-columns: minmax(0, 1fr);
+                  grid-template-areas:
+                    "head"
+                    "intro"
+                    "gal"
+                    "meta";
+                  gap: 24px;
+                }
+                .cloudx-hero-meta { align-self: start; }
+                .cloudx-hero-gal { height: auto; }
+              }
+            `}</style>
+            <div className="cloudx-hero-grid">
+              <div className="cloudx-hero-head">
+                <motion.div
+                  variants={fadeUp}
+                  style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}
+                >
+                  <span
+                    className="font-display uppercase"
+                    style={{
+                      border: "1.5px solid #a855f7",
+                      color: "#a855f7",
+                      padding: "0.25rem 0.8rem",
+                      fontSize: "0.72rem",
+                      letterSpacing: "0.2em",
+                    }}
+                  >
+                    {event.category}
+                  </span>
+                  <span
+                    className="font-display uppercase"
+                    style={{
+                      backgroundColor: isUpcoming ? "#a855f7" : "transparent",
+                      color: isUpcoming ? "#000000" : "rgba(255,255,255,0.6)",
+                      border: "1.5px solid #a855f7",
+                      padding: "0.25rem 0.8rem",
+                      fontSize: "0.72rem",
+                      letterSpacing: "0.2em",
+                      fontWeight: isUpcoming ? 700 : 400,
+                    }}
+                  >
+                    {statusLabel[event.status]}
+                  </span>
+                </motion.div>
 
-            <motion.h1
-              variants={fadeUp}
-              className="font-display uppercase text-white"
-              style={{
-                marginTop: "1.5rem",
-                fontSize: "clamp(2.5rem, 6vw, 4.5rem)",
-                lineHeight: 0.95,
-                letterSpacing: "0.01em",
-                maxWidth: "900px",
-              }}
-            >
-              {event.title}
-            </motion.h1>
-
-            <motion.p
-              variants={fadeUp}
-              className="font-body"
-              style={{
-                marginTop: "1.25rem",
-                maxWidth: "620px",
-                fontSize: "0.95rem",
-                lineHeight: 1.8,
-                color: "rgba(255,255,255,0.65)",
-              }}
-            >
-              {event.tagline}
-            </motion.p>
-
-            <motion.div
-              variants={fadeUp}
-              style={{
-                marginTop: "2.5rem",
-                borderTop: "1px solid rgba(168,85,247,0.35)",
-                borderBottom: "1px solid rgba(168,85,247,0.35)",
-                padding: "1.5rem 0",
-              }}
-            >
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-                  gap: "1.25rem",
-                }}
-              >
-                {meta.map((item) => (
-                  <div key={item.label}>
-                    <div
-                      className="font-display uppercase"
-                      style={{ fontSize: "0.68rem", letterSpacing: "0.2em", color: "#a855f7", marginBottom: "0.4rem" }}
-                    >
-                      {item.label}
-                    </div>
-                    <div className="font-display uppercase" style={{ fontSize: "0.95rem", letterSpacing: "0.03em", lineHeight: 1.3 }}>
-                      {item.value}
-                    </div>
-                  </div>
-                ))}
+                <motion.h1
+                  variants={fadeUp}
+                  className="font-display uppercase text-white"
+                  style={{
+                    marginTop: "1.5rem",
+                    fontSize: "clamp(1.7rem, 7.2vw, 4.5rem)",
+                    lineHeight: 0.95,
+                    letterSpacing: "0.01em",
+                    maxWidth: "100%",
+                    overflowWrap: "normal",
+                  }}
+                >
+                  <span style={{ display: "block", whiteSpace: "nowrap" }}>AWS CLOUDX</span>
+                  <span style={{ display: "block", color: "#a855f7", whiteSpace: "nowrap" }}>WORKSHOP</span>
+                </motion.h1>
               </div>
-            </motion.div>
+
+              <motion.p
+                variants={fadeUp}
+                className="cloudx-hero-intro font-body"
+                style={{
+                  marginTop: "1.25rem",
+                  maxWidth: "620px",
+                  fontSize: "0.95rem",
+                  lineHeight: 1.8,
+                  color: "rgba(255,255,255,0.65)",
+                }}
+              >
+                {event.tagline}
+              </motion.p>
+
+              {event.gallery && event.gallery.length > 0 && (
+                <motion.div
+                  variants={fadeUp}
+                  className="cloudx-hero-gal"
+                  style={{ minWidth: 0, display: "flex", flexDirection: "column", height: "100%", alignSelf: "stretch" }}
+                >
+                  <CloudXVerticalGallery images={event.gallery} />
+                </motion.div>
+              )}
+
+              <motion.div
+                variants={fadeUp}
+                className="cloudx-hero-meta"
+                style={{
+                  marginTop: "2rem",
+                  borderTop: "1px solid rgba(168,85,247,0.35)",
+                  borderBottom: "1px solid rgba(168,85,247,0.35)",
+                  padding: "1.5rem 0",
+                }}
+              >
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                    gap: "1.25rem",
+                  }}
+                >
+                  {meta.map((item) => (
+                    <div key={item.label}>
+                      <div
+                        className="font-display uppercase"
+                        style={{ fontSize: "0.68rem", letterSpacing: "0.2em", color: "#a855f7", marginBottom: "0.4rem" }}
+                      >
+                        {item.label}
+                      </div>
+                      <div className="font-display uppercase" style={{ fontSize: "0.95rem", letterSpacing: "0.03em", lineHeight: 1.3 }}>
+                        {item.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            </div>
           </motion.div>
         </div>
       </section>
@@ -489,7 +536,7 @@ export default function EventDetail({ event }: { event: ClubEvent }) {
             </div>
           </motion.div>
 
-          {event.gallery && event.gallery.length > 0 && <CloudXVerticalGallery images={event.gallery} />}
+
 
           <div
             style={{
